@@ -136,7 +136,6 @@ func handler(s *store, a auth) http.Handler {
 		protected.ServeHTTP(w, r)
 	})
 }
-func registerVoice(mux *http.ServeMux) {}
 func main() {
 	bind := env("APP_BIND_ADDR", "127.0.0.1")
 	a, err := authentication(bind)

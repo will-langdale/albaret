@@ -1,3 +1,4 @@
+import {setupVoice} from './voice'
 import {storage} from './save'
 import '@fontsource-variable/source-serif-4'
 import '@fontsource-variable/source-serif-4/wght-italic.css'
@@ -48,3 +49,4 @@ for(const name of ['undo','redo','find'])$(name).onclick=()=>{edit.focus();edit[
 $('download').onclick=()=>download(edit.text())
 $('editor').onclick=()=>edit.focus()
 edit.focus()
+setupVoice(edit,()=> 'Command unavailable')
