@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Albaret</title>
+    <link rel="icon" href="data:," />
+    <script type="module" src="/src/main.js"></script>
+  </head>
+  <body>
+    <header>
+      <strong
+        ><svg viewBox="0 0 36 36" aria-hidden="true">
+          <path
+            fill="currentColor"
+            d="M3 34Q8 23 23 11L10 24C10 10 21 4 34 2L30 12L23 15L29 14Q24 25 11 26L5 35Z"
+          /></svg
+        >Albaret</strong
+      >
+      <i></i><span id="save" role="status">Loading…</span>
+      <nav>
+        <button
+          id="undo"
+          title="Undo"
+          data-icon="M9 5 3 11l6 6M3 11h11q7 0 7 8"
+        ></button>
+        <button
+          id="redo"
+          title="Redo"
+          data-icon="M15 5l6 6-6 6m6-6H10q-7 0-7 8"
+        ></button>
+        <i></i>
+        <button
+          id="find"
+          title="Find and replace"
+          data-icon="M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0M15 15l6 6"
+        ></button>
+        <button
+          id="download"
+          title="Download Markdown"
+          data-icon="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"
+        ></button>
+        <button
+          id="settings"
+          title="Preferences"
+          data-icon="M3 7h4m4 0h10M3 17h10m4 0h4M11 7a2 2 0 1 1-4 0 2 2 0 1 1 4 0M17 17a2 2 0 1 1-4 0 2 2 0 1 1 4 0"
+        ></button>
+      </nav>
+    </header>
+    <section id="recovery" hidden>
+      <span id="warning"></span> <button id="recover">Review copies</button>
+    </section>
+    <main>
+      <button id="title" title="Add a Markdown heading">Untitled</button>
+      <div id="editor"></div>
+    </main>
+    <aside>
+      <output id="message"></output>
+      <div id="dock">
+        <button
+          id="dictate"
+          data-icon="M9 6a3 3 0 0 1 6 0v6a3 3 0 0 1-6 0zM5 11a7 7 0 0 0 14 0m-7 7v3"
+        >
+          Dictate <kbd>F8</kbd>
+        </button>
+        <button
+          id="command"
+          data-icon="m4 18 11-11 3 3L7 21zM12 10l3 3M6 3v6M3 6h6M19 1v4m-2-2h4m-2 12v6m-3-3h6"
+        >
+          Command <kbd>F9</kbd>
+        </button>
+      </div>
+    </aside>
+    <footer>
+      <span id="count">0 words</span><i></i><span id="position"></span
+      ><span id="provider"></span>
+    </footer>
+    <dialog id="prefs">
+      <form method="dialog"><button aria-label="Close">×</button></form>
+      <h2>Preferences</h2>
+      <label
+        >Appearance
+        <select id="theme">
+          <option value="auto">System</option>
+          <option value="light">Light</option>
+          <option value="dark">Dark</option>
+        </select></label
+      >
+      <h3>Hold to speak</h3>
+      <p>
+        Click a shortcut and press a function or modifier key. A modifier can
+        interfere with other shortcuts.
+      </p>
+      <label>Dictation <button id="key0"></button></label>
+      <label>Command <button id="key1"></button></label>
+      <p id="privacy"></p>
+    </dialog>
+    <dialog id="copies">
+      <form method="dialog"><button aria-label="Close">×</button></form>
+      <h2>Recovery</h2>
+      <div></div>
+    </dialog>
+  </body>
+</html>
