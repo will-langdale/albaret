@@ -16,7 +16,7 @@ const marks=StateField.define({
   provide:f=>EditorView.decorations.from(f)
 })
 export function editor(doc,onChange,onState){
-  let revision=0, timer
+  let manual=0,revision=0, timer, speech='' 
   const view=new EditorView({parent:document.querySelector('#editor'),doc,extensions:[
     history(),markdown(),marks,EditorView.lineWrapping,
     EditorView.contentAttributes.of({'aria-label':'Manuscript',spellcheck:'true'}),
@@ -32,18 +32,20 @@ export function editor(doc,onChange,onState){
     EditorView.updateListener.of(update=>{
       for(const tr of update.transactions)if(tr.docChanged){
         revision++
-        const meta=tr.annotation(action)||{source:tr.isUserEvent('undo')?'undo':tr.isUserEvent('redo')?'redo':'manual'}
+        const meta=tr.annotation(action)||{speech,source:tr.isUserEvent('undo')?'undo':tr.isUserEvent('redo')?'redo':'manual'}
+        if(!meta.speech)manual++
         onChange(tr.newDoc.toString(),meta)
       }
       if(update.docChanged||update.selectionSet)report()
     })
   ]})
+  function historyAction(fn,s){speech=s;try{return fn(view)}finally{speech=''}}
   const selection=()=>view.state.selection.main
   function report(){onState(view.state.doc,selection(),undoDepth(view.state),redoDepth(view.state))}
   report()
   return {
-    text:()=>view.state.doc.toString(), selection, revision:()=>revision,
-    focus:()=>view.focus(), undo:()=>undo(view), redo:()=>redo(view),
+    manual:()=>manual,text:()=>view.state.doc.toString(), selection, revision:()=>revision,
+    focus:()=>view.focus(), undo:(s='')=>historyAction(undo,s), redo:(s='')=>historyAction(redo,s),
     find:()=>openSearchPanel(view),
     select:(anchor,head=anchor)=>view.dispatch({selection:{anchor,head},scrollIntoView:true}),
     apply(changes,meta,selection){

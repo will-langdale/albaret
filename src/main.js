@@ -1,3 +1,4 @@
+import {interpreter} from './command'
 import {setupVoice} from './voice'
 import {storage} from './save'
 import '@fontsource-variable/source-serif-4'
@@ -39,7 +40,11 @@ function report(doc,sel,u,r){
   $('redo').disabled=!r
 }
 const store=await storage(download)
-const edit=editor(store.text,store.change,report)
+const recent=[]
+const edit=editor(store.text,(text,meta)=>{
+ recent.push(meta.source+' '+(meta.speech||'').slice(0,200));if(recent.length>5)recent.shift()
+ store.change(text,meta)
+},report)
 $('title').onclick=()=>{
   const title=prompt('Manuscript title')
   if(title?.trim())edit.apply([{from:0,to:0,insert:'# '+title.trim()+'\n'}],{source:'manual'})
@@ -49,4 +54,4 @@ for(const name of ['undo','redo','find'])$(name).onclick=()=>{edit.focus();edit[
 $('download').onclick=()=>download(edit.text())
 $('editor').onclick=()=>edit.focus()
 edit.focus()
-setupVoice(edit,()=> 'Command unavailable')
+setupVoice(edit,interpreter(edit,recent))

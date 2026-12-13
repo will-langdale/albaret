@@ -28,7 +28,7 @@ export async function setupVoice(edit,command){
   function start(i,key){
     if(active||document.querySelector('dialog[open]'))return
     if(provider==='off'){show($('privacy').textContent);return}
-    const job=active={i,key,parts:[],revision:edit.revision(),ahead:waiting>0,selection:edit.selection()}
+    const job=active={manual:edit.manual(),i,key,parts:[],revision:edit.revision(),ahead:waiting>0,selection:edit.selection()}
     $(modes[i]).classList.add('active')
     show(i?'Listening for a command…':'Dictating…')
     function partial(index,text){
@@ -56,7 +56,7 @@ export async function setupVoice(edit,command){
     serial=serial.then(async()=>{
       const speech=await result
       if(error||!speech)throw Error(error||'No speech captured. Hold a little longer.')
-      if(!job.ahead&&edit.revision()!==job.revision)throw Error('Document changed. Repeat the last action.')
+      if(job.manual!==edit.manual()||(!job.ahead&&edit.revision()!==job.revision))throw Error('Document changed. Repeat the last action.')
       if(job.i){
         if(!active)show('Applying command…')
         return command(speech,mock)
