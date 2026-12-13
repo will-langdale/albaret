@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -25,6 +26,12 @@ type change struct {
 	At                int // UTF-8 byte offset
 	Removed, Inserted string
 }
+
+func fingerprint(c change) [32]byte {
+	data, _ := json.Marshal(c)
+	return sha256.Sum256(data)
+}
+
 type record struct {
 	change
 	Revision int
@@ -38,7 +45,7 @@ type store struct {
 	sync.Mutex
 	dir    string
 	doc    document
-	ids    map[string]int
+	ids    map[string][32]byte
 	broken bool
 }
 
@@ -91,11 +98,11 @@ func (s *store) commit(c change) (int, error) {
 	if s.broken {
 		return 0, errors.New("restart required")
 	}
-	if rev, ok := s.ids[c.ID]; ok {
-		if rev != c.Base+1 {
+	if hash, ok := s.ids[c.ID]; ok {
+		if hash != fingerprint(c) || c.Base+1 != s.doc.Revision {
 			return 0, conflict
 		}
-		return rev, s.snapshot()
+		return c.Base + 1, s.snapshot()
 	}
 	if c.Base != s.doc.Revision {
 		return 0, conflict
@@ -124,14 +131,14 @@ func (s *store) commit(c change) (int, error) {
 		return 0, err
 	}
 	s.doc = document{next, r.Revision}
-	s.ids[c.ID] = r.Revision
+	s.ids[c.ID] = fingerprint(c)
 	return r.Revision, s.snapshot()
 }
 func load(dir string) (*store, error) {
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return nil, err
 	}
-	s := &store{dir: dir, ids: map[string]int{}}
+	s := &store{dir: dir, ids: map[string][32]byte{}}
 	path := filepath.Join(dir, "history.jsonl")
 	data, err := os.ReadFile(path)
 	if err != nil && !os.IsNotExist(err) {
@@ -148,7 +155,7 @@ func load(dir string) (*store, error) {
 			continue
 		}
 		var r record
-		if json.Unmarshal(line, &r) != nil || r.Revision != s.doc.Revision+1 || s.ids[r.ID] != 0 {
+		if json.Unmarshal(line, &r) != nil || r.Revision != s.doc.Revision+1 || s.ids[r.ID] != [32]byte{} {
 			return nil, fmt.Errorf("invalid history at %d", s.doc.Revision)
 		}
 		next, err := s.next(r.change)
@@ -156,7 +163,7 @@ func load(dir string) (*store, error) {
 			return nil, err
 		}
 		s.doc = document{next, r.Revision}
-		s.ids[r.ID] = r.Revision
+		s.ids[r.ID] = fingerprint(r.change)
 	}
 	if s.doc.Revision == 0 {
 		initial, err := os.ReadFile(filepath.Join(dir, "manuscript.md"))

@@ -81,3 +81,18 @@ func TestBoundary(t *testing.T) {
 		}
 	}
 }
+
+func TestNoProvider(t *testing.T) {
+	t.Setenv("APP_MOCK", "")
+	t.Setenv("OPENROUTER_API_KEY", "")
+	h := handler(&store{}, auth{})
+	for _, path := range []string{"/api/transcribe", "/api/command"} {
+		req := httptest.NewRequest("POST", path, nil)
+		req.Header.Set("X-Albaret", "1")
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, req)
+		if w.Code != 503 {
+			t.Fatal(w.Code)
+		}
+	}
+}
