@@ -1,3 +1,4 @@
+import {storage} from './save'
 import '@fontsource-variable/source-serif-4'
 import '@fontsource-variable/source-serif-4/wght-italic.css'
 import '@fontsource-variable/dm-sans'
@@ -36,8 +37,8 @@ function report(doc,sel,u,r){
   $('undo').disabled=!u
   $('redo').disabled=!r
 }
-const edit=editor(localStorage.draft||'',text=>localStorage.draft=text,report)
-$('save').textContent='Local draft'
+const store=await storage(download)
+const edit=editor(store.text,store.change,report)
 $('title').onclick=()=>{
   const title=prompt('Manuscript title')
   if(title?.trim())edit.apply([{from:0,to:0,insert:'# '+title.trim()+'\n'}],{source:'manual'})
