@@ -62,7 +62,7 @@ func registerVoice(mux *http.ServeMux) {
 			return
 		}
 		var out struct{ Text string }
-		err := request(r.Context(), "audio/transcriptions", object{"model": env("OPENROUTER_TRANSCRIPTION_MODEL", "openai/gpt-transcribe"), "input_audio": object{"format": "wav", "data": body.Audio}}, &out)
+		err := request(r.Context(), "audio/transcriptions", object{"model": env("OPENROUTER_TRANSCRIPTION_MODEL", "openai/whisper-large-v3-turbo"), "input_audio": object{"format": "wav", "data": body.Audio}}, &out)
 		if err != nil {
 			w.WriteHeader(502)
 			return

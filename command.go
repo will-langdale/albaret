@@ -35,7 +35,7 @@ func command(w http.ResponseWriter, r *http.Request) {
 	str := object{"type": "string"}
 	op := object{"type": "object", "additionalProperties": false, "required": []string{"type", "target", "value", "before"}, "properties": object{"type": object{"type": "string", "enum": []string{"replace", "insert", "delete", "move", "select", "navigate", "undo", "redo"}}, "target": str, "value": str, "before": str}}
 	schema := object{"type": "object", "additionalProperties": false, "required": []string{"revision", "ops", "reason"}, "properties": object{"revision": object{"type": "integer", "enum": []int{input.Revision}}, "reason": str, "ops": object{"type": "array", "items": op}}}
-	payload := object{"model": env("OPENROUTER_COMMAND_MODEL", "openai/gpt-4.1-mini"), "messages": []object{{"role": "system", "content": instructions}, {"role": "user", "content": string(body)}}, "response_format": object{"type": "json_schema", "json_schema": object{"name": "edit", "strict": true, "schema": schema}}}
+	payload := object{"temperature": 0, "model": env("OPENROUTER_COMMAND_MODEL", "mistralai/mistral-nemo"), "messages": []object{{"role": "system", "content": instructions}, {"role": "user", "content": string(body)}}, "response_format": object{"type": "json_schema", "json_schema": object{"name": "edit", "strict": true, "schema": schema}}}
 	var out struct {
 		Choices []struct{ Message struct{ Content string } }
 	}
