@@ -25,6 +25,7 @@ type change struct {
 	Source, Speech    string
 	At                int // UTF-8 byte offset
 	Removed, Inserted string
+	AttemptID         string `json:",omitempty"`
 }
 
 func fingerprint(c change) [32]byte {
@@ -47,11 +48,15 @@ type store struct {
 	doc    document
 	ids    map[string][32]byte
 	broken bool
+	events *eventLog
 }
 
 func (s *store) next(c change) (string, error) {
 	t := s.doc.Text
 	if c.Base != s.doc.Revision || c.ID == "" || len(c.ID) > 100 || len(c.Speech) > 65536 || c.At < 0 || c.At > len(t) || !strings.HasPrefix(t[c.At:], c.Removed) || !utf8.ValidString(t[:c.At]) {
+		return "", invalid
+	}
+	if c.AttemptID != "" && !eventID.MatchString(c.AttemptID) {
 		return "", invalid
 	}
 	switch c.Source {

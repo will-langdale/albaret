@@ -98,8 +98,8 @@ export function plan(reply, { text, revision, from, to }) {
       : undefined,
   }
 }
-export function interpreter(edit, recent) {
-  return async (instruction, mock) => {
+export function interpreter(edit, recent, events) {
+  return async (instruction, mock, attempt) => {
     const { from, to } = edit.selection(),
       text = edit.text(),
       revision = edit.revision()
@@ -112,28 +112,65 @@ export function interpreter(edit, recent) {
       instruction,
       recent,
     }
-    check(
-      new TextEncoder().encode(text).length <= 64000,
-      'Commands support up to 64,000 UTF-8 bytes. Dictation remains available.',
-    )
-    const response = mock
-      ? {
-          revision,
-          reason: '',
-          ops: [{ type: 'replace', target: 'bear', value: 'wolf', before: '' }],
-        }
-      : await api('command', context)
-    check(
-      edit.revision() === revision &&
-        edit.selection().from === from &&
-        edit.selection().to === to,
-      'Document or cursor changed. Try again.',
-    )
-    const { changes, selection, type, args } = plan(response, context)
-    if (changes)
-      edit.apply(changes, { source: 'command', speech: instruction }, selection)
-    else if (type === 'select') edit.select(...args)
-    else if (!edit[type](instruction)) return 'Nothing to ' + type
-    return 'Command applied'
+    let stage = 'context'
+    try {
+      check(
+        new TextEncoder().encode(text).length <= 64000,
+        'Commands support up to 64,000 UTF-8 bytes. Dictation remains available.',
+      )
+      stage = 'model'
+      const response = mock
+        ? {
+            revision,
+            reason: '',
+            ops: [
+              { type: 'replace', target: 'bear', value: 'wolf', before: '' },
+            ],
+          }
+        : await api('command', { ...context, attemptId: attempt })
+      if (mock)
+        events.emit('command.mock_proposed', { proposal: response }, attempt)
+      stage = 'context'
+      check(
+        edit.revision() === revision &&
+          edit.selection().from === from &&
+          edit.selection().to === to,
+        'Document or cursor changed. Try again.',
+      )
+      stage = 'validation'
+      const { changes, selection, type, args } = plan(response, context)
+      stage = 'editor'
+      const operations = response.ops.map((op) => op.type)
+      const meta = {
+        source: 'command',
+        speech: instruction,
+        attempt,
+        operations,
+      }
+      if (changes) edit.apply(changes, meta, selection)
+      else if (type === 'select') edit.select(...args, meta)
+      else if (!edit[type](meta)) {
+        events.emit('command.finished', { status: 'noop', operations }, attempt)
+        return 'Nothing to ' + type
+      }
+      events.emit(
+        'command.finished',
+        { status: 'applied', operations },
+        attempt,
+      )
+      return 'Command applied'
+    } catch (error) {
+      events.emit(
+        'command.finished',
+        {
+          status: 'rejected',
+          stage,
+          message: error.message,
+          httpStatus: error.status,
+        },
+        attempt,
+      )
+      throw error
+    }
   }
 }

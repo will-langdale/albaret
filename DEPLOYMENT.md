@@ -112,6 +112,7 @@ Suggested configuration:
 | `APP_PORT` | HTTP listening port |
 | `APP_BIND_ADDR` | HTTP listening address |
 | `APP_DATA_DIR` | Persistent storage directory |
+| `APP_EVENT_CAPTURE` | Set to `1` to save private editor and voice activity for 14 days. Defaults to off. |
 | `APP_AUTH_MODE` | Authentication configuration |
 | `APP_TRUSTED_PROXIES` | Trusted proxy addresses or networks |
 | `APP_AUTH_HEADER` | Trusted authenticated identity header |
@@ -148,7 +149,7 @@ Suggested structure:
     /data/
         manuscript.md
         history.jsonl
-        document-state.json
+        events.sqlite  # Optional activity database with SQLite companion files
 
 The implementation may adjust this structure as necessary.
 
@@ -160,7 +161,7 @@ Support crash-safe writes and graceful shutdown.
 
 Avoid requiring a separate database service.
 
-Persistent data and transaction logs must be treated as confidential.
+Persistent data and transaction logs must be treated as confidential. The activity database and both history downloads may include manuscript text and recognized speech. The history endpoints use the application auth boundary and return `Cache-Control: no-store`. Include the SQLite database and any companion files in stopped-volume backups.
 
 Document the directories that need to be backed up.
 

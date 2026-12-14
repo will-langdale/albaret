@@ -1,7 +1,8 @@
 const $ = (id) => document.getElementById(id)
-export async function api(path, data) {
+export async function api(path, data, options) {
   const res = await fetch('/api/' + path, {
     signal: AbortSignal.timeout(45000),
+    ...options,
     ...(data === undefined
       ? {}
       : {
@@ -14,9 +15,9 @@ export async function api(path, data) {
     throw Object.assign(new Error('Request failed (' + res.status + ')'), {
       status: res.status,
     })
-  return res.json()
+  if (res.status !== 204) return res.json()
 }
-const id = () =>
+export const id = () =>
   Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-')
 function patch(before, after, meta, Base) {
   let i = 0,
@@ -35,12 +36,13 @@ function patch(before, after, meta, Base) {
     Base,
     Source: meta.source,
     Speech: meta.speech || '',
+    AttemptID: meta.attempt,
     At: new TextEncoder().encode(before.slice(0, i)).length,
     Removed: before.slice(i, before.length - j),
     Inserted: after.slice(i, after.length - j),
   }
 }
-export async function storage(download) {
+export async function storage(download, events) {
   const status = $('save')
   const warn = (text) => {
     $('warning').textContent = text
@@ -140,6 +142,13 @@ export async function storage(download) {
       status.className = 'ok'
     } catch (e) {
       blocked = [409, 422, 400, 413].includes(e.status)
+      const pending = queue[0]
+      if (blocked && pending?.AttemptID)
+        events.emit(
+          'document.save_rejected',
+          { transaction: pending.ID, base: pending.Base, status: e.status },
+          pending.AttemptID,
+        )
       status.textContent = 'Unsaved'
       if (blocked)
         warn(
@@ -172,12 +181,19 @@ export async function storage(download) {
           text.slice(start + last.Inserted.length)
         queue.pop()
       }
-      queue.push(patch(text, next, meta, (doc?.Revision ?? -1) + queue.length))
+      const entry = patch(
+        text,
+        next,
+        meta,
+        (doc?.Revision ?? -1) + queue.length,
+      )
+      queue.push(entry)
       text = next
       persist()
       status.className = ''
       status.textContent = 'Unsaved'
       schedule(400)
+      return entry.ID
     },
   }
 }

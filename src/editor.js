@@ -30,11 +30,13 @@ const marks = StateField.define({
   },
   provide: (f) => EditorView.decorations.from(f),
 })
-export function editor(doc, onChange, onState) {
+const positions = ({ anchor, head }) => ({ anchor, head })
+
+export function editor(doc, onChange, onState, events) {
   let manual = 0,
     revision = 0,
     timer,
-    speech = ''
+    historyMeta = {}
   const view = new EditorView({
     parent: document.querySelector('#editor'),
     doc,
@@ -62,20 +64,74 @@ export function editor(doc, onChange, onState) {
         ]),
       ),
       EditorView.updateListener.of((update) => {
-        for (const tr of update.transactions)
+        for (const tr of update.transactions) {
+          const userEvent = tr.annotation(Transaction.userEvent)
+          const meta = tr.annotation(action) || {
+            ...historyMeta,
+            source: tr.isUserEvent('undo')
+              ? 'undo'
+              : tr.isUserEvent('redo')
+                ? 'redo'
+                : 'manual',
+          }
+          const beforeRevision = revision
+          let transaction
           if (tr.docChanged) {
             revision++
-            const meta = tr.annotation(action) || {
-              speech,
-              source: tr.isUserEvent('undo')
-                ? 'undo'
-                : tr.isUserEvent('redo')
-                  ? 'redo'
-                  : 'manual',
-            }
             if (!meta.speech) manual++
-            onChange(tr.newDoc.toString(), meta)
+            transaction = onChange(tr.newDoc.toString(), meta)
           }
+          if (!events.enabled) continue
+          const before = tr.startState.selection.main
+          const after = tr.newSelection.main
+          if (!after.eq(before)) {
+            const source = meta.attempt
+              ? meta.source === 'dictation'
+                ? 'dictation'
+                : 'command'
+              : tr.docChanged ||
+                  tr.isUserEvent('undo') ||
+                  tr.isUserEvent('redo')
+                ? 'edit'
+                : tr.isUserEvent('select')
+                  ? 'user'
+                  : 'editor'
+            events.emit(
+              'selection.changed',
+              {
+                source,
+                userEvent,
+                beforeRevision,
+                revision,
+                before: positions(before),
+                after: positions(after),
+              },
+              meta.attempt,
+            )
+          }
+          if (meta.attempt && (tr.docChanged || tr.selection)) {
+            const spans = []
+            let spanCount = 0
+            tr.changes.iterChanges((from, to, fromAfter, toAfter) => {
+              if (spanCount++ < 128)
+                spans.push({ from, to, fromAfter, toAfter })
+            })
+            events.emit(
+              'editor.applied',
+              {
+                operations: meta.operations,
+                beforeRevision,
+                revision,
+                transaction,
+                before: positions(before),
+                after: positions(after),
+                spans,
+                spanCount,
+              },
+              meta.attempt,
+            )
+          }
+        }
         if (update.docChanged || update.selectionSet) report()
       }),
     ],
@@ -96,12 +152,12 @@ export function editor(doc, onChange, onState) {
     },
     true,
   )
-  function historyAction(fn, s) {
-    speech = s
+  function historyAction(fn, meta) {
+    historyMeta = meta
     try {
       return fn(view)
     } finally {
-      speech = ''
+      historyMeta = {}
     }
   }
   const selection = () => view.state.selection.main
@@ -120,11 +176,15 @@ export function editor(doc, onChange, onState) {
     selection,
     revision: () => revision,
     focus: () => view.focus(),
-    undo: (s = '') => historyAction(undo, s),
-    redo: (s = '') => historyAction(redo, s),
+    undo: (meta = {}) => historyAction(undo, meta),
+    redo: (meta = {}) => historyAction(redo, meta),
     find: () => openSearchPanel(view),
-    select: (anchor, head = anchor) =>
-      view.dispatch({ selection: { anchor, head }, scrollIntoView: true }),
+    select: (anchor, head, meta) =>
+      view.dispatch({
+        selection: { anchor, head },
+        scrollIntoView: true,
+        annotations: action.of(meta),
+      }),
     apply(changes, meta, selection) {
       view.dispatch({
         changes,

@@ -28,7 +28,7 @@ function wav(chunks, length) {
   return btoa(raw)
 }
 
-export function record(partial, fail) {
+export function record(partial, fail, attemptId) {
   let stream,
     ctx,
     node,
@@ -44,7 +44,11 @@ export function record(partial, fail) {
       const index = parts.length
       const audio = wav(chunks, length)
       parts.push(
-        api('transcribe', { audio })
+        api('transcribe', {
+          audio,
+          attemptId,
+          segment: attemptId ? index : undefined,
+        })
           .then((text) => {
             if (!stopped && text) partial(index, text)
             return text
