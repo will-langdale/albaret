@@ -1,6 +1,6 @@
 # Albaret
 
-A single-manuscript Markdown editor. The Go server embeds the Vite bundle. CodeMirror 6 owns the working text, selection and undo history. No database or production JavaScript runtime is required.
+A single-manuscript Markdown editor. The Go server embeds the Vite bundle. CodeMirror 6 owns the working text, selection and undo history. No separate database service or production JavaScript runtime is required.
 
 ## Try it
 
@@ -41,6 +41,23 @@ Commands use structured chat completions with the entire manuscript (up to 64,00
 Run **one process per data directory**. The document limit is 1 MiB. CodeMirror normalises line breaks to LF. Manual edits coalesce over a 400 ms pause. Pending transactions are kept in browser local storage until acknowledged. Do not clear site data with unsaved work. Offline changes retry while the page stays open. On conflict, choose **Review copies**, download both versions, discard the conflicting local copy and reload the server version. Reconcile manually. Private browsing or a full storage quota can limit local recovery.
 
 The server syncs history.jsonl before atomically replacing manuscript.md. Journal splices use UTF-8 byte offsets. Startup replays complete records and discards a torn suffix. An existing Markdown file seeds an empty journal. Once history exists, external edits to the snapshot are overwritten on startup. Undo history lives in the current editor session. The journal retains deleted content and final speech for manuscript edits. Treat the whole directory, browser profile and backups as confidential. History grows with use and replay cost grows with it.
+
+## Export history
+
+In **Preferences → History**, download **Activity history** or the **Raw manuscript journal**. Both go through the same authentication as the manuscript. Use the signed-in app on the deployment host, or make authenticated requests through its reverse proxy.
+
+| Endpoint | Contents |
+| --- | --- |
+| `GET /api/history/raw` | A consistent, byte-for-byte download of `history.jsonl`, including revisions created before activity capture was added. |
+| `GET /api/history/events` | Newline-delimited JSON from the activity database, ordered by `seq`. |
+| `GET /api/history/events?attempt=…` | The events for one voice attempt. |
+| `GET /api/history/events?after=123&limit=500` | Read up to 500 events with `seq` greater than 123. Save the last received `seq` and use it as the next `after` value. Filters can be combined. |
+
+Set `APP_EVENT_CAPTURE=1` on the server to opt in. The activity database is `events.sqlite` inside `APP_DATA_DIR`, with SQLite companion files on the same volume. Activity older than 14 days is excluded from export and pruned at startup and hourly. Turning capture off stops new activity collection. Earlier events remain exportable until they age out. Raw journal export is available in either mode, and journal retention follows the manuscript's existing recovery rules.
+
+Activity captures caret and selection changes, final voice transcripts, model decisions and editor outcomes, including failed commands and commands that only move the caret. Join `editor.applied` and `document.saved` using `data.transaction`. That value matches `ID` in the raw journal. Browser positions and changed spans use UTF-16 offsets at the recorded editor revisions. The raw journal uses UTF-8 byte offsets at its persisted revisions. The export's `seq` orders arrival at the server. Use a browser session's `order` for the original order of its events. Browser delivery is batched and best effort during outages or tab close.
+
+Both downloads can contain private writing and transcripts. Store them and the data volume as confidential material. Activity capture does not write raw audio or full model request bodies.
 
 ## Package and deploy
 

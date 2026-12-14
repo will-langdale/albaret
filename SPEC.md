@@ -488,6 +488,12 @@ Git integration, Jujutsu integration and branching are deliberately deferred.
 
 Use Git for the application source code, not as the MVP's manuscript editing engine.
 
+### History export
+
+Provide authenticated downloads for the raw manuscript journal and for diagnostic editor activity. The raw journal export includes all available manuscript revisions.
+
+Activity capture is optional and disabled by default. When enabled, correlate final recognized speech, proposed commands, editor results, caret and selection changes, and saved manuscript transactions. Keep activity in private application storage with a 14-day retention window. Expose newline-delimited JSON with an incremental cursor and a voice-attempt filter. Exports use the application's existing authentication.
+
 ## 15. Performance
 
 The application should prioritise perceived responsiveness.

@@ -35,7 +35,7 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           persist-credentials: false
-      - run: docker build -t albaret:test .
+      - run: docker build --build-arg BUILD_REVISION="$GITHUB_SHA" -t albaret:test .
       - run: scripts/smoke.sh
   publish:
     if: github.event_name == 'push'
@@ -66,6 +66,7 @@ jobs:
         with:
           context: .
           platforms: linux/amd64,linux/arm64
+          build-args: BUILD_REVISION=${{ github.sha }}
           tags: ${{ steps.tags.outputs.tags }}
           push: true
       - run: echo '${{ steps.tags.outputs.image }}@${{ steps.build.outputs.digest }}' >> "$GITHUB_STEP_SUMMARY"
