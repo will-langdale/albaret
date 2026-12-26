@@ -59,6 +59,15 @@ Activity captures caret and selection changes, final voice transcripts, model de
 
 Both downloads can contain private writing and transcripts. Store them and the data volume as confidential material. Activity capture does not write raw audio or full model request bodies.
 
+## AI-led exploratory testing and product discovery
+
+Ask the agent to explore a change in Albaret with you. The agent owns setup, scenario design, log review and issue filing.
+
+1. Build the revision under test and start it with a fresh `APP_DATA_DIR` and `APP_EVENT_CAPTURE=1`. Use `APP_MOCK=1` to check deterministic workflows. Use live voice with configured credentials when exploring microphone capture, transcription or model behavior. Share the owner-only HTTP preview for real-device exercises.
+2. Invent fresh scenarios around the current changes. Vary the manuscript, selection, device or sequence of actions beyond what the regression tests already cover. Run what you can in the browser. For real-device behavior, give the tester short actions and expected outcomes, then leave room for open-ended writing. Ask what they were trying to do when they hesitate, repeat work or use a workaround.
+3. Read the Cloud logs directly. Follow an attempt ID from transcription through the model proposal, editor action and save. Use the transaction ID to match the applied change to the raw journal. Pair the trace with what the tester observed and wanted to accomplish. Record any gaps in the evidence.
+4. Search existing issues before filing. For a bug, give a minimal synthetic reproduction and the expected and observed behavior. For a feature opportunity, explain the user's goal, the friction or missing capability and a small experiment that would show whether the idea helps. File logging gaps when missing evidence blocks diagnosis. Keep private manuscript text, transcripts and credentials out of issue reports.
+
 ## Package and deploy
 
 ```sh
