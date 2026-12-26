@@ -371,3 +371,28 @@ test('a missing explicit replacement leaves the manuscript and journal intact', 
   expect(commandRequests).toBe(0)
   expect(await journal()).toBe(before)
 })
+
+test.describe('touch voice controls', () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } })
+
+  test('tapping starts capture and tapping the same control stops it', async ({ page: p }) => {
+    const dictate = p.locator('#dictate')
+    const command = p.locator('#command')
+    await expect(p.locator('#provider')).toContainText('Tap to start or stop')
+    await expect(dictate.locator('kbd')).toBeHidden()
+    await dictate.tap()
+    await expect(dictate).toHaveAttribute('aria-pressed', 'true')
+    await expect(p.locator('output')).toContainText('A brown bear crossed the river.')
+    await expect(content(p)).not.toContainText('bear')
+    await dictate.tap()
+    await expect(dictate).toHaveAttribute('aria-pressed', 'false')
+    await expect(content(p)).toHaveText('A brown bear crossed the river.')
+
+    await command.tap()
+    await expect(command).toHaveAttribute('aria-pressed', 'true')
+    await command.tap()
+    await expect(command).toHaveAttribute('aria-pressed', 'false')
+    await expect(content(p)).toHaveText('A brown wolf crossed the river.')
+    await saved(p)
+  })
+})

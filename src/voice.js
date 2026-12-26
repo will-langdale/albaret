@@ -8,6 +8,7 @@ export async function setupVoice(edit, command, events) {
     provider = await api('voice')
   } catch {}
   const mock = provider === 'Mock'
+  const touchControls = matchMedia('(pointer: coarse)')
   const msg = $('message')
   let active,
     waiting = 0,
@@ -22,8 +23,6 @@ export async function setupVoice(edit, command, events) {
     if (!active && !waiting)
       timer = setTimeout(() => (msg.textContent = ''), 5000)
   }
-  $('provider').textContent =
-    provider === 'off' ? 'Voice off' : provider + ' · Hold to speak'
   $('privacy').textContent =
     provider === 'off'
       ? 'Voice off. Set OPENROUTER_API_KEY on the server to enable it.'
@@ -31,8 +30,14 @@ export async function setupVoice(edit, command, events) {
         ? 'Mock mode uses sample speech. No microphone or AI calls.'
         : 'OpenRouter receives speech audio and, for commands, your manuscript and recent edit context. No raw audio is saved here.'
   function labels() {
+    $('provider').textContent =
+      provider === 'off'
+        ? 'Voice off'
+        : provider + (touchControls.matches ? ' · Tap to start or stop' : ' · Hold to speak')
     modes.forEach((name, i) => {
-      $(name).querySelector('kbd').textContent = keys[i]
+      const shortcut = $(name).querySelector('kbd')
+      shortcut.textContent = keys[i]
+      shortcut.hidden = touchControls.matches
       $('key' + i).textContent = binding === i ? 'Press key…' : keys[i]
     })
     document.documentElement.style.setProperty(
@@ -40,11 +45,14 @@ export async function setupVoice(edit, command, events) {
       JSON.stringify(
         provider === 'off'
           ? 'Start writing…'
-          : 'Start writing, or hold ' + keys[0] + ' to dictate…',
+          : touchControls.matches
+            ? 'Start writing, or tap Dictate…'
+            : 'Start writing, or hold ' + keys[0] + ' to dictate…',
       ),
     )
   }
   labels()
+  touchControls.addEventListener('change', labels)
   $('prefs').onclose = () => {
     binding = -1
     labels()
@@ -79,6 +87,7 @@ export async function setupVoice(edit, command, events) {
       job.attempt,
     )
     $(modes[i]).classList.add('active')
+    $(modes[i]).setAttribute('aria-pressed', 'true')
     show(i ? 'Listening for a command…' : 'Dictating…')
     function partial(index, text) {
       if (active !== job) return
@@ -122,6 +131,7 @@ export async function setupVoice(edit, command, events) {
     active = null
     clearTimeout(job.limit)
     $(modes[job.i]).classList.remove('active')
+    $(modes[job.i]).setAttribute('aria-pressed', 'false')
     const stoppedAt = performance.now()
     events.emit(
       'voice.capture_stopped',
@@ -144,7 +154,7 @@ export async function setupVoice(edit, command, events) {
         if (speech)
           events.emit('voice.transcribed', { transcript: speech }, job.attempt)
         if (error || !speech)
-          throw Error(error || 'No speech captured. Hold a little longer.')
+          throw Error(error || 'No speech captured. Try speaking a little longer.')
         if (
           job.manual !== edit.manual() ||
           (!job.ahead && edit.revision() !== job.revision)
@@ -201,13 +211,21 @@ export async function setupVoice(edit, command, events) {
     }
     const b = $(name)
     b.onpointerdown = (e) => {
-      if (e.button !== 0) return
+      if (e.button !== 0 || !e.isPrimary) return
       e.preventDefault()
+      if (e.pointerType === 'touch') return
       b.setPointerCapture(e.pointerId)
       edit.focus()
       start(i, e.pointerId)
     }
     b.onpointerup = (e) => {
+      if (e.pointerType === 'touch') {
+        if (!e.isPrimary || !b.contains(document.elementFromPoint(e.clientX, e.clientY)))
+          return
+        if (active?.key === 'touch' && active.i === i) stop('user')
+        else if (!active) start(i, 'touch')
+        return
+      }
       if (active?.key === e.pointerId) stop('user')
     }
     b.onpointercancel = (e) => {
