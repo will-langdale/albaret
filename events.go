@@ -193,6 +193,7 @@ func (l *eventLog) ingest(w http.ResponseWriter, r *http.Request) {
 		item := &batch[i]
 		switch item.Kind {
 		case "selection.changed", "voice.started", "voice.transcribed", "voice.finished",
+			"voice.capture_ready", "voice.capture_stopped",
 			"command.finished", "command.mock_proposed", "editor.applied", "document.save_rejected":
 		default:
 			w.WriteHeader(http.StatusUnprocessableEntity)

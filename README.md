@@ -6,6 +6,8 @@ A single-manuscript Markdown editor. The Go server embeds the Vite bundle. CodeM
 
 Use a recent Chrome or Chromium browser on localhost or HTTPS. Click **Untitled** to add a Markdown heading, or start typing directly. Use Ctrl/Cmd+F for search, replacement and regular expressions. The download button exports the current Markdown, including unsaved edits.
 
+On a phone or tablet, tap **Dictate** or **Command** to start and tap the same button again to stop. With a mouse or keyboard, use the hold and release steps below.
+
 1. Hold **Dictate** or F8. Allow microphone access when prompted. If focus changes during the permission prompt, hold again. Say “A brown bear crossed the river” and release.
 2. Hold **Command** or F9 and say “Change the bear into a wolf.” Release. One undo reverses the entire edit.
 3. For repeated passages, select the exact target first. Use Preferences to change shortcuts or appearance. Dedicated function keys are safest. The OS may intercept keys and modifier bindings may briefly start capture before a shortcut cancels them.

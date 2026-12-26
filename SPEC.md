@@ -187,7 +187,7 @@ Suggested initial bindings:
 - F8: dictation.
 - F9: command.
 
-Also provide on-screen controls.
+Also provide on-screen controls. With touch, tap a voice button to start recording and tap the same button to stop. With a mouse, press and hold the button.
 
 Allow alternative bindings, including left and right modifier keys where browser behaviour permits them.
 

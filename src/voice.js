@@ -8,6 +8,7 @@ export async function setupVoice(edit, command, events) {
     provider = await api('voice')
   } catch {}
   const mock = provider === 'Mock'
+  const touchControls = matchMedia('(pointer: coarse)')
   const msg = $('message')
   let active,
     waiting = 0,
@@ -22,8 +23,6 @@ export async function setupVoice(edit, command, events) {
     if (!active && !waiting)
       timer = setTimeout(() => (msg.textContent = ''), 5000)
   }
-  $('provider').textContent =
-    provider === 'off' ? 'Voice off' : provider + ' · Hold to speak'
   $('privacy').textContent =
     provider === 'off'
       ? 'Voice off. Set OPENROUTER_API_KEY on the server to enable it.'
@@ -31,8 +30,14 @@ export async function setupVoice(edit, command, events) {
         ? 'Mock mode uses sample speech. No microphone or AI calls.'
         : 'OpenRouter receives speech audio and, for commands, your manuscript and recent edit context. No raw audio is saved here.'
   function labels() {
+    $('provider').textContent =
+      provider === 'off'
+        ? 'Voice off'
+        : provider + (touchControls.matches ? ' · Tap to start or stop' : ' · Hold to speak')
     modes.forEach((name, i) => {
-      $(name).querySelector('kbd').textContent = keys[i]
+      const shortcut = $(name).querySelector('kbd')
+      shortcut.textContent = keys[i]
+      shortcut.hidden = touchControls.matches
       $('key' + i).textContent = binding === i ? 'Press key…' : keys[i]
     })
     document.documentElement.style.setProperty(
@@ -40,11 +45,14 @@ export async function setupVoice(edit, command, events) {
       JSON.stringify(
         provider === 'off'
           ? 'Start writing…'
-          : 'Start writing, or hold ' + keys[0] + ' to dictate…',
+          : touchControls.matches
+            ? 'Start writing, or tap Dictate…'
+            : 'Start writing, or hold ' + keys[0] + ' to dictate…',
       ),
     )
   }
   labels()
+  touchControls.addEventListener('change', labels)
   $('prefs').onclose = () => {
     binding = -1
     labels()
@@ -57,6 +65,7 @@ export async function setupVoice(edit, command, events) {
       return
     }
     const job = (active = {
+      startedAt: performance.now(),
       manual: edit.manual(),
       i,
       key,
@@ -78,13 +87,24 @@ export async function setupVoice(edit, command, events) {
       job.attempt,
     )
     $(modes[i]).classList.add('active')
+    $(modes[i]).setAttribute('aria-pressed', 'true')
     show(i ? 'Listening for a command…' : 'Dictating…')
     function partial(index, text) {
       if (active !== job) return
       job.parts[index] = text
       show(job.parts.join(' '), true)
     }
+    function ready() {
+      if (active !== job || job.readyAt !== undefined) return
+      job.readyAt = performance.now()
+      events.emit(
+        'voice.capture_ready',
+        { mode: modes[i], simulated: mock, startupMs: Math.round(job.readyAt - job.startedAt) },
+        job.attempt,
+      )
+    }
     if (mock) {
+      ready()
       const sample = i
         ? 'Change the bear into a wolf.'
         : 'A brown bear crossed the river.'
@@ -97,19 +117,32 @@ export async function setupVoice(edit, command, events) {
     } else
       job.stop = record(
         partial,
-        (error) => {
-          if (active === job) stop(error)
+        (reason, error) => {
+          if (active === job) stop(reason, error)
         },
         job.attempt,
+        ready,
       )
-    job.limit = setTimeout(() => stop(), 120000)
+    job.limit = setTimeout(() => stop('time_limit'), 120000)
   }
-  function stop(error) {
+  function stop(reason, error) {
     if (!active) return
     const job = active
     active = null
     clearTimeout(job.limit)
     $(modes[job.i]).classList.remove('active')
+    $(modes[job.i]).setAttribute('aria-pressed', 'false')
+    const stoppedAt = performance.now()
+    events.emit(
+      'voice.capture_stopped',
+      {
+        mode: modes[job.i],
+        reason,
+        elapsedMs: Math.round(stoppedAt - job.startedAt),
+        captureMs: job.readyAt === undefined ? null : Math.round(stoppedAt - job.readyAt),
+      },
+      job.attempt,
+    )
     const result = job.stop(!!error).catch((e) => {
       error = e.message
     })
@@ -121,7 +154,7 @@ export async function setupVoice(edit, command, events) {
         if (speech)
           events.emit('voice.transcribed', { transcript: speech }, job.attempt)
         if (error || !speech)
-          throw Error(error || 'No speech captured. Hold a little longer.')
+          throw Error(error || 'No speech captured. Try speaking a little longer.')
         if (
           job.manual !== edit.manual() ||
           (!job.ahead && edit.revision() !== job.revision)
@@ -178,14 +211,28 @@ export async function setupVoice(edit, command, events) {
     }
     const b = $(name)
     b.onpointerdown = (e) => {
-      if (e.button !== 0) return
+      if (e.button !== 0 || !e.isPrimary) return
       e.preventDefault()
+      if (e.pointerType === 'touch') return
       b.setPointerCapture(e.pointerId)
       edit.focus()
       start(i, e.pointerId)
     }
+    b.onpointerup = (e) => {
+      if (e.pointerType === 'touch') {
+        if (!e.isPrimary || !b.contains(document.elementFromPoint(e.clientX, e.clientY)))
+          return
+        if (active?.key === 'touch' && active.i === i) stop('user')
+        else if (!active) start(i, 'touch')
+        return
+      }
+      if (active?.key === e.pointerId) stop('user')
+    }
+    b.onpointercancel = (e) => {
+      if (active?.key === e.pointerId) stop('pointer_cancelled')
+    }
     b.onlostpointercapture = (e) => {
-      if (active?.key === e.pointerId) stop()
+      if (active?.key === e.pointerId) stop('pointer_capture_lost')
     }
     b.onkeydown = (e) => {
       if (['Space', 'Enter'].includes(e.code) && !e.repeat) start(i, e.code)
@@ -211,7 +258,7 @@ export async function setupVoice(edit, command, events) {
         return
       }
       if (active && /Left|Right/.test(active.key) && active.key !== e.code)
-        stop('Shortcut cancelled.')
+        stop('shortcut_cancelled', 'Shortcut cancelled.')
       const i = keys.indexOf(e.code)
       if (
         i < 0 ||
@@ -230,11 +277,12 @@ export async function setupVoice(edit, command, events) {
     true,
   )
   addEventListener('keyup', (e) => {
-    if (active?.key === e.code) stop()
+    if (active?.key === e.code) stop('user')
   })
-  addEventListener('blur', () => stop())
-  addEventListener('offline', () => stop('Connection lost. Recording stopped.'))
+  addEventListener('blur', () => stop(document.hidden ? 'page_hidden' : 'focus_lost'))
+  addEventListener('offline', () => stop('offline', 'Connection lost. Recording stopped.'))
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden) stop()
+    if (document.hidden) stop('page_hidden')
+    if (document.hidden) events.flush()
   })
 }

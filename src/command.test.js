@@ -52,3 +52,29 @@ test('move and navigate', () => {
     ).args,
   ).toEqual([18, 18])
 })
+
+test('explicit replacement rejects a missing source and an unrelated proposal', () => {
+  const ctx = {
+    ...context,
+    text: 'The lighthouse flashed twice before dawn.',
+    instruction: 'Replace the purple submarine with the red canoe.',
+  }
+  const unrelated = reply({ ...replace, target: 'lighthouse', value: 'red canoe' })
+  expect(() => plan(unrelated, ctx)).toThrow('Requested phrase not found')
+  ctx.text += ' A purple submarine surfaced.'
+  expect(() => plan(unrelated, ctx)).toThrow('did not target the requested phrase')
+  const correct = reply({ ...replace, target: 'purple submarine', value: 'red canoe' })
+  expect(plan(correct, ctx).changes).toEqual([
+    { from: ctx.text.indexOf('purple submarine'), to: ctx.text.indexOf(' surfaced'), insert: 'red canoe' },
+  ])
+})
+
+test('quoted literals and selection or description-based replacements', () => {
+  const target = reply({ ...replace, target: 'brown', value: 'polar' })
+  for (const instruction of [
+    'Replace “brown” with “polar”.',
+    'Replace the selected word with polar.',
+    'Replace the adjective describing the bear with polar.',
+    'Replace the word before bear with polar.',
+  ]) expect(plan(target, { ...context, instruction }).changes).toHaveLength(1)
+})
