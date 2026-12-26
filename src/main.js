@@ -6,6 +6,7 @@ import '@fontsource-variable/source-serif-4/wght-italic.css'
 import '@fontsource-variable/dm-sans'
 import './style.css'
 import { editor } from './editor'
+import { activity } from './events'
 
 const $ = (id) => document.getElementById(id)
 for (const b of document.querySelectorAll('[data-icon]')) {
@@ -22,7 +23,6 @@ theme.value = localStorage.theme || 'auto'
 theme.onchange = () =>
   (document.documentElement.dataset.theme = localStorage.theme = theme.value)
 theme.onchange()
-$('settings').onclick = () => $('prefs').showModal()
 function download(text, name = 'manuscript.md') {
   const a = document.createElement('a')
   a.href = URL.createObjectURL(
@@ -50,16 +50,28 @@ function report(doc, sel, u, r) {
   $('undo').disabled = !u
   $('redo').disabled = !r
 }
-const store = await storage(download)
+const events = await activity()
+$('settings').onclick = () => {
+  events.flush()
+  $('prefs').showModal()
+}
+const captureStatus =
+  events.enabled === undefined ? 'unavailable' : events.enabled ? 'on' : 'off'
+$('event-capture').textContent =
+  'Activity capture is ' +
+  captureStatus +
+  '. History downloads may contain private manuscript text and transcripts.'
+const store = await storage(download, events)
 const recent = []
 const edit = editor(
   store.text,
   (text, meta) => {
     recent.push(meta.source + ' ' + (meta.speech || '').slice(0, 200))
     if (recent.length > 5) recent.shift()
-    store.change(text, meta)
+    return store.change(text, meta)
   },
   report,
+  events,
 )
 $('title').onclick = () => {
   const title = prompt('Manuscript title')
@@ -83,4 +95,4 @@ $('editor').onclick = (event) => {
   if (event.target === $('editor')) edit.focus()
 }
 edit.focus()
-setupVoice(edit, interpreter(edit, recent))
+setupVoice(edit, interpreter(edit, recent, events), events)

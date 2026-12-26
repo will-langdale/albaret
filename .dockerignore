@@ -1,6 +1,7 @@
 **
 !*.go
 !go.mod
+!go.sum
 !package.json
 !bun.lock
 !index.html

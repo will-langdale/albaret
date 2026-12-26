@@ -110,6 +110,7 @@ func handler(s *store, a auth) http.Handler {
 		rev, err := s.commit(c)
 		switch err {
 		case nil:
+			s.events.record("document.saved", c.AttemptID, "save:"+c.ID, object{"transaction": c.ID, "revision": rev, "base": c.Base})
 			respond(w, rev)
 		case conflict:
 			w.WriteHeader(409)
@@ -119,7 +120,17 @@ func handler(s *store, a auth) http.Handler {
 			w.WriteHeader(503)
 		}
 	})
-	registerVoice(mux)
+	mux.HandleFunc("GET /api/history/raw", s.exportJournal)
+	mux.HandleFunc("GET /api/history/events", s.events.export)
+	mux.HandleFunc("GET /api/history/config", func(w http.ResponseWriter, _ *http.Request) {
+		if s.events != nil && s.events.db == nil {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		respond(w, s.events.enabled())
+	})
+	mux.HandleFunc("POST /api/history/events", s.events.ingest)
+	registerVoice(mux, s.events)
 	protected := http.NewCrossOriginProtection().Handler(mux)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
@@ -146,9 +157,20 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
+	s.events, err = openEvents(s.dir, os.Getenv("APP_EVENT_CAPTURE") == "1")
+	if err != nil {
+		log.Print("Could not open activity history: ", err)
+		s.events = &eventLog{}
+	}
+	if s.events != nil && s.events.db != nil {
+		defer s.events.db.Close()
+	}
 	server := http.Server{Addr: net.JoinHostPort(bind, env("APP_PORT", "8080")), Handler: handler(s, a), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 30 * time.Second, WriteTimeout: 60 * time.Second, IdleTimeout: 90 * time.Second}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	if s.events != nil && s.events.db != nil {
+		go s.events.maintain(ctx)
+	}
 	go func() {
 		log.Print("Listening on ", server.Addr)
 		if err := server.ListenAndServe(); err != http.ErrServerClosed {

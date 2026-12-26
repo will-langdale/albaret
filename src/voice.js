@@ -1,8 +1,8 @@
-import { api } from './save'
+import { api, id } from './save'
 import { record } from './recorder'
 const $ = (id) => document.getElementById(id)
 const modes = ['dictate', 'command']
-export async function setupVoice(edit, command) {
+export async function setupVoice(edit, command, events) {
   let provider = 'off'
   try {
     provider = await api('voice')
@@ -64,7 +64,19 @@ export async function setupVoice(edit, command) {
       revision: edit.revision(),
       ahead: waiting > 0,
       selection: edit.selection(),
+      attempt: events.enabled ? id() : undefined,
     })
+    events.emit(
+      'voice.started',
+      {
+        mode: modes[i],
+        provider,
+        revision: job.revision,
+        anchor: job.selection.anchor,
+        head: job.selection.head,
+      },
+      job.attempt,
+    )
     $(modes[i]).classList.add('active')
     show(i ? 'Listening for a command…' : 'Dictating…')
     function partial(index, text) {
@@ -83,9 +95,13 @@ export async function setupVoice(edit, command) {
         return sample
       }
     } else
-      job.stop = record(partial, (error) => {
-        if (active === job) stop(error)
-      })
+      job.stop = record(
+        partial,
+        (error) => {
+          if (active === job) stop(error)
+        },
+        job.attempt,
+      )
     job.limit = setTimeout(() => stop(), 120000)
   }
   function stop(error) {
@@ -102,6 +118,8 @@ export async function setupVoice(edit, command) {
     serial = serial
       .then(async () => {
         const speech = await result
+        if (speech)
+          events.emit('voice.transcribed', { transcript: speech }, job.attempt)
         if (error || !speech)
           throw Error(error || 'No speech captured. Hold a little longer.')
         if (
@@ -113,7 +131,7 @@ export async function setupVoice(edit, command) {
           if (!job.ahead && !edit.selection().eq(job.selection))
             throw Error('Selection changed. Repeat the command.')
           if (!active) show('Applying command…')
-          return command(speech, mock)
+          return command(speech, mock, job.attempt)
         }
         const { from, to } = job.ahead ? edit.selection() : job.selection
         const text = edit.text()
@@ -126,12 +144,28 @@ export async function setupVoice(edit, command) {
         const insert = space + speech
         edit.apply(
           [{ from, to, insert }],
-          { source: 'dictation', speech },
+          {
+            source: 'dictation',
+            speech,
+            attempt: job.attempt,
+            operations: ['insert'],
+          },
           { anchor: from + insert.length },
         )
         return 'Dictation added'
       })
-      .catch((e) => e.message)
+      .then((message) => {
+        events.emit('voice.finished', { status: 'completed' }, job.attempt)
+        return message
+      })
+      .catch((e) => {
+        events.emit(
+          'voice.finished',
+          { status: 'failed', message: e.message },
+          job.attempt,
+        )
+        return e.message
+      })
       .then((message) => {
         waiting--
         if (!active) show(waiting ? 'Finalising transcription…' : message)

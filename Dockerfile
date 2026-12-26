@@ -10,11 +10,12 @@ RUN bun run build
 
 FROM --platform=$BUILDPLATFORM golang:1.27.5-bookworm@sha256:d4287285014a0f2664e06158c254c19ac707abbdc2120e66cf6a5b6b6d29ed8f AS build
 WORKDIR /app
-COPY go.mod *.go ./
+COPY go.mod go.sum *.go ./
 COPY --from=frontend /app/dist ./dist
 ARG TARGETOS=linux
 ARG TARGETARCH
-RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags="-s -w" -o /albaret . && mkdir /data && chown 10001:10001 /data
+ARG BUILD_REVISION
+RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags="-s -w -X main.buildRevision=${BUILD_REVISION}" -o /albaret . && mkdir /data && chown 10001:10001 /data
 
 FROM scratch
 COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/

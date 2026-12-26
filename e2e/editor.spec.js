@@ -185,3 +185,84 @@ test('title puts the caret in the body and search accepts keyboard input', async
   await expect(search).toBeFocused()
   await saved(p)
 })
+
+test('exports correlated activity and raw manuscript transactions', async ({
+  page: p,
+}) => {
+  await p.keyboard.insertText('bear')
+  await p.keyboard.press('ArrowLeft')
+  await p.keyboard.press('F9')
+  await expect(content(p)).toHaveText('wolf')
+  await saved(p)
+  const readLines = (text) =>
+    text.trim().split('\n').filter(Boolean).map(JSON.parse)
+  const currentAttempt = async () => {
+    const response = await p.request.get('/api/history/events')
+    const records = readLines(await response.text())
+    return records.findLast(
+      (entry) =>
+        entry.kind === 'voice.started' && entry.data.mode === 'command',
+    )?.attempt
+  }
+  await expect.poll(currentAttempt).toBeTruthy()
+  const attempt = await currentAttempt()
+  const commandActivity = async () => {
+    const response = await p.request.get(
+      '/api/history/events?attempt=' + attempt,
+    )
+    return readLines(await response.text())
+  }
+  await expect
+    .poll(async () => (await commandActivity()).map((e) => e.kind))
+    .toEqual(
+      expect.arrayContaining([
+        'voice.transcribed',
+        'command.mock_proposed',
+        'editor.applied',
+        'command.finished',
+        'document.saved',
+      ]),
+    )
+  const events = await commandActivity()
+  expect(
+    events.find((e) => e.kind === 'voice.transcribed').data.transcript,
+  ).toBe('Change the bear into a wolf.')
+  const edit = events.find((e) => e.kind === 'editor.applied')
+  expect(edit.data.operations).toEqual(['replace'])
+  expect(events.find((e) => e.kind === 'document.saved').data.transaction).toBe(
+    edit.data.transaction,
+  )
+
+  await p.getByRole('button', { name: 'Preferences' }).click()
+  const { readFile } = await import('node:fs/promises')
+  for (const [label, filename] of [
+    ['Download activity history', 'events.jsonl'],
+    ['Download raw manuscript journal', 'history.jsonl'],
+  ]) {
+    const pending = p.waitForEvent('download')
+    await p.getByRole('link', { name: label }).click()
+    const file = await pending
+    expect(file.suggestedFilename()).toBe(filename)
+    const rows = readLines(await readFile(await file.path(), 'utf8'))
+    if (filename === 'history.jsonl') {
+      expect(rows.find((r) => r.ID === edit.data.transaction)).toMatchObject({
+        AttemptID: attempt,
+        Inserted: 'wolf',
+      })
+    } else {
+      expect(rows).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            kind: 'selection.changed',
+            session: edit.session,
+            data: expect.objectContaining({
+              source: 'user',
+              before: { anchor: 4, head: 4 },
+              after: { anchor: 3, head: 3 },
+            }),
+          }),
+        ]),
+      )
+    }
+  }
+})

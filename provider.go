@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"io"
@@ -39,7 +40,7 @@ func request(ctx context.Context, path string, payload object, result any) error
 	}
 	return json.NewDecoder(io.LimitReader(res.Body, 2<<20)).Decode(result)
 }
-func registerVoice(mux *http.ServeMux) {
+func registerVoice(mux *http.ServeMux, events *eventLog) {
 	mode := "off"
 	if os.Getenv("OPENROUTER_API_KEY") != "" {
 		mode = "OpenRouter"
@@ -53,7 +54,11 @@ func registerVoice(mux *http.ServeMux) {
 			w.WriteHeader(503)
 			return
 		}
-		var body struct{ Audio []byte }
+		var body struct {
+			Audio     []byte
+			AttemptID string
+			Segment   int
+		}
 		if !decode(w, r, &body) {
 			return
 		}
@@ -61,8 +66,11 @@ func registerVoice(mux *http.ServeMux) {
 			w.WriteHeader(400)
 			return
 		}
-		var out struct{ Text string }
-		err := request(r.Context(), "audio/transcriptions", object{"model": env("OPENROUTER_TRANSCRIPTION_MODEL", "openai/whisper-large-v3-turbo"), "input_audio": object{"format": "wav", "data": body.Audio}}, &out)
+		var out struct{ Text, Model string }
+		model := env("OPENROUTER_TRANSCRIPTION_MODEL", "openai/whisper-large-v3-turbo")
+		started := time.Now()
+		err := request(r.Context(), "audio/transcriptions", object{"model": model, "input_audio": object{"format": "wav", "data": body.Audio}}, &out)
+		events.record("transcription.result", body.AttemptID, rand.Text(), object{"segment": body.Segment, "requestedModel": model, "model": out.Model, "ok": err == nil, "durationMs": time.Since(started).Milliseconds()})
 		if err != nil {
 			w.WriteHeader(502)
 			return
@@ -74,6 +82,6 @@ func registerVoice(mux *http.ServeMux) {
 			w.WriteHeader(503)
 			return
 		}
-		command(w, r)
+		command(w, r, events)
 	})
 }

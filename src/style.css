@@ -275,6 +275,9 @@ dialog {
   color: var(--ink);
   border: 1px solid var(--line);
 }
+dialog a {
+  color: var(--accent);
+}
 dialog::backdrop {
   background: #16222055;
 }
