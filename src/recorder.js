@@ -28,7 +28,7 @@ function wav(chunks, length) {
   return btoa(raw)
 }
 
-export function record(partial, fail, attemptId) {
+export function record(partial, fail, attemptId, ready) {
   let stream,
     ctx,
     node,
@@ -54,7 +54,7 @@ export function record(partial, fail, attemptId) {
             return text
           })
           .catch(() => {
-            fail('Transcription failed. Check the connection and model.')
+            fail('transcription_error', 'Transcription failed. Check the connection and model.')
             return null
           }),
       )
@@ -71,7 +71,7 @@ export function record(partial, fail, attemptId) {
     ctx = new AudioContext({ sampleRate: 16000, sinkId: { type: 'none' } })
     stream = await navigator.mediaDevices.getUserMedia({ audio: true })
     if (stopped) return close()
-    stream.getAudioTracks()[0].onended = () => fail('Microphone disconnected.')
+    stream.getAudioTracks()[0].onended = () => fail('capture_error', 'Microphone disconnected.')
     await ctx.audioWorklet.addModule(worklet)
     if (stopped) return close()
     node = new AudioWorkletNode(ctx, 'recorder')
@@ -92,10 +92,11 @@ export function record(partial, fail, attemptId) {
     }
     ctx.createMediaStreamSource(stream).connect(node).connect(ctx.destination)
     await ctx.resume()
+    if (!stopped) ready()
   }
   start().catch(() => {
     if (!stopped)
-      fail('Microphone unavailable. Allow access in a secure browser window.')
+      fail('capture_error', 'Microphone unavailable. Allow access in a secure browser window.')
   })
   return async (cancel) => {
     stopped = true

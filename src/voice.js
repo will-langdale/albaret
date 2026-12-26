@@ -57,6 +57,7 @@ export async function setupVoice(edit, command, events) {
       return
     }
     const job = (active = {
+      startedAt: performance.now(),
       manual: edit.manual(),
       i,
       key,
@@ -84,7 +85,17 @@ export async function setupVoice(edit, command, events) {
       job.parts[index] = text
       show(job.parts.join(' '), true)
     }
+    function ready() {
+      if (active !== job || job.readyAt !== undefined) return
+      job.readyAt = performance.now()
+      events.emit(
+        'voice.capture_ready',
+        { mode: modes[i], simulated: mock, startupMs: Math.round(job.readyAt - job.startedAt) },
+        job.attempt,
+      )
+    }
     if (mock) {
+      ready()
       const sample = i
         ? 'Change the bear into a wolf.'
         : 'A brown bear crossed the river.'
@@ -97,19 +108,31 @@ export async function setupVoice(edit, command, events) {
     } else
       job.stop = record(
         partial,
-        (error) => {
-          if (active === job) stop(error)
+        (reason, error) => {
+          if (active === job) stop(reason, error)
         },
         job.attempt,
+        ready,
       )
-    job.limit = setTimeout(() => stop(), 120000)
+    job.limit = setTimeout(() => stop('time_limit'), 120000)
   }
-  function stop(error) {
+  function stop(reason, error) {
     if (!active) return
     const job = active
     active = null
     clearTimeout(job.limit)
     $(modes[job.i]).classList.remove('active')
+    const stoppedAt = performance.now()
+    events.emit(
+      'voice.capture_stopped',
+      {
+        mode: modes[job.i],
+        reason,
+        elapsedMs: Math.round(stoppedAt - job.startedAt),
+        captureMs: job.readyAt === undefined ? null : Math.round(stoppedAt - job.readyAt),
+      },
+      job.attempt,
+    )
     const result = job.stop(!!error).catch((e) => {
       error = e.message
     })
@@ -184,8 +207,14 @@ export async function setupVoice(edit, command, events) {
       edit.focus()
       start(i, e.pointerId)
     }
+    b.onpointerup = (e) => {
+      if (active?.key === e.pointerId) stop('user')
+    }
+    b.onpointercancel = (e) => {
+      if (active?.key === e.pointerId) stop('pointer_cancelled')
+    }
     b.onlostpointercapture = (e) => {
-      if (active?.key === e.pointerId) stop()
+      if (active?.key === e.pointerId) stop('pointer_capture_lost')
     }
     b.onkeydown = (e) => {
       if (['Space', 'Enter'].includes(e.code) && !e.repeat) start(i, e.code)
@@ -211,7 +240,7 @@ export async function setupVoice(edit, command, events) {
         return
       }
       if (active && /Left|Right/.test(active.key) && active.key !== e.code)
-        stop('Shortcut cancelled.')
+        stop('shortcut_cancelled', 'Shortcut cancelled.')
       const i = keys.indexOf(e.code)
       if (
         i < 0 ||
@@ -230,11 +259,12 @@ export async function setupVoice(edit, command, events) {
     true,
   )
   addEventListener('keyup', (e) => {
-    if (active?.key === e.code) stop()
+    if (active?.key === e.code) stop('user')
   })
-  addEventListener('blur', () => stop())
-  addEventListener('offline', () => stop('Connection lost. Recording stopped.'))
+  addEventListener('blur', () => stop(document.hidden ? 'page_hidden' : 'focus_lost'))
+  addEventListener('offline', () => stop('offline', 'Connection lost. Recording stopped.'))
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden) stop()
+    if (document.hidden) stop('page_hidden')
+    if (document.hidden) events.flush()
   })
 }

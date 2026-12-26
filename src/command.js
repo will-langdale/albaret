@@ -9,8 +9,34 @@ function fields(object, list) {
       Object.keys(object).sort().join() === list,
   )
 }
+// A leading "replace X with Y" can name a literal or describe a passage.
+function replacementSource(instruction = '') {
+  const quoted = /^replace\s+(?:"([^"]+)"|“([^”]+)”)\s+with\s+\S/iu.exec(instruction.trim())
+  if (quoted) return { phrase: quoted[1] ?? quoted[2], quoted: true }
+
+  const match = /^replace\s+(.+?)\s+with\s+\S/iu.exec(instruction.trim())
+  if (!match) return
+  const phrase = match[1]
+  if (
+    /^(?:it|this|that|these|those|them|(?:the |my |current )?selection|(?:all|everything)(?: .*)?)$/iu.test(phrase) ||
+    /^(?:(?:the|my|this|that|these|those)\s+)?(?:(?:first|last|next|previous|current|selected|highlighted|opening|closing)\s+)?(?:selection|text|paragraphs?|sentences?|words?|headings?|lines?|sections?|passages?|titles?|occurrences?|adjectives?|nouns?|verbs?|phrases?|characters?)(?:$|\s+(?:about|after|before|beginning|containing|ending|in|starting|that|which|describing|of|on)\b)/iu.test(phrase)
+  ) return
+  return { phrase, quoted: false }
+}
+
+function literalTargets(instruction, text) {
+  const source = replacementSource(instruction)
+  if (!source) return
+  // Speech often supplies a grammatical article before a literal phrase.
+  const bare = source.phrase.replace(/^(?:the|an?)\s+/iu, '')
+  const candidates = source.quoted ? [source.phrase] : [source.phrase, bare]
+  const targets = candidates.filter((phrase) => phrase && text.includes(phrase))
+  check(targets.length, 'Requested phrase not found. Nothing changed.')
+  return targets
+}
+
 // Resolve exact quotes in the original string. JS and CodeMirror both index UTF-16.
-export function plan(reply, { text, revision, from, to }) {
+export function plan(reply, { text, revision, from, to, instruction }) {
   fields(reply, 'ops,reason,revision')
   check(reply.revision === revision, 'Stale command. Try again.')
   check(
@@ -29,6 +55,15 @@ export function plan(reply, { text, revision, from, to }) {
       from <= to &&
       to <= text.length,
   )
+  const targets = literalTargets(instruction, text)
+  if (targets) {
+    check(
+      reply.ops.length === 1 &&
+        reply.ops[0]?.type === 'replace' &&
+        targets.includes(reply.ops[0].target),
+      'Command did not target the requested phrase. Nothing changed.',
+    )
+  }
   function locate(quote) {
     check(quote, 'No passage specified.')
     if (text.slice(from, to) === quote) return from
@@ -118,6 +153,7 @@ export function interpreter(edit, recent, events) {
         new TextEncoder().encode(text).length <= 64000,
         'Commands support up to 64,000 UTF-8 bytes. Dictation remains available.',
       )
+      literalTargets(instruction, text)
       stage = 'model'
       const response = mock
         ? {

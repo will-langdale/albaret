@@ -266,3 +266,108 @@ test('exports correlated activity and raw manuscript transactions', async ({
     }
   }
 })
+
+async function mockMicrophone(p) {
+  await p.route('**/api/voice', (route) => route.fulfill({ json: 'OpenRouter' }))
+  await p.addInitScript(() => {
+    const track = { stop() {} }
+    Object.defineProperty(navigator.mediaDevices, 'getUserMedia', {
+      value: async () => ({ getTracks: () => [track], getAudioTracks: () => [track] }),
+    })
+    window.AudioContext = class {
+      audioWorklet = { addModule: async () => {} }
+      createMediaStreamSource() {
+        return { connect: (node) => node }
+      }
+      async resume() {
+        window.microphoneReady = (window.microphoneReady ?? 0) + 1
+      }
+      async close() {}
+    }
+    window.AudioWorkletNode = class {
+      connect() {}
+      port = {
+        postMessage: () => {
+          this.port.onmessage({ data: new Float32Array([0.5]) })
+          this.port.onmessage({ data: null })
+        },
+      }
+    }
+  })
+  await p.reload()
+  await expect(p.locator('#provider')).toContainText('OpenRouter')
+}
+
+test('activity distinguishes a microphone stop from a focus interruption', async ({
+  page: p,
+}) => {
+  await mockMicrophone(p)
+  await p.route('**/api/transcribe', (route) => route.fulfill({ json: 'Sample.' }))
+  const activity = async () => {
+    const response = await p.request.get('/api/history/events')
+    return (await response.text()).trim().split('\n').filter(Boolean).map(JSON.parse)
+  }
+  const earlier = new Set((await activity()).map((event) => event.attempt))
+  await p.locator('#dictate').hover()
+  await p.mouse.down()
+  await p.waitForFunction(() => window.microphoneReady === 1)
+  await p.mouse.up()
+  await expect(content(p)).toHaveText('Sample.')
+  await p.keyboard.down('F8')
+  await p.waitForFunction(() => window.microphoneReady === 2)
+  await p.evaluate(() => window.dispatchEvent(new Event('blur')))
+  await p.keyboard.up('F8')
+  await expect(content(p)).toHaveText('Sample. Sample.')
+  await expect.poll(async () => {
+    const rows = (await activity()).filter((row) => !earlier.has(row.attempt))
+    return rows.filter((row) => row.kind === 'voice.capture_stopped').map((stop) => {
+      const ready = rows.find((row) => row.attempt === stop.attempt && row.kind === 'voice.capture_ready')
+      return {
+        reason: stop.data.reason,
+        ordered: ready?.order < stop.order,
+        simulated: ready?.data.simulated,
+        captureMs: stop.data.captureMs,
+      }
+    })
+  }).toEqual([
+    { reason: 'user', ordered: true, simulated: false, captureMs: expect.any(Number) },
+    { reason: 'focus_lost', ordered: true, simulated: false, captureMs: expect.any(Number) },
+  ])
+  await saved(p)
+})
+
+test('a missing explicit replacement leaves the manuscript and journal intact', async ({
+  page: p,
+}) => {
+  await mockMicrophone(p)
+  await p.route('**/api/transcribe', (route) =>
+    route.fulfill({ json: 'Replace the purple submarine with the red canoe.' }),
+  )
+  let commandRequests = 0
+  await p.route('**/api/command', async (route) => {
+    commandRequests++
+    await route.fulfill({
+      json: {
+        revision: route.request().postDataJSON().revision,
+        reason: '',
+        ops: [{ type: 'replace', target: 'lighthouse', value: 'red canoe', before: '' }],
+      },
+    })
+  })
+  const text = 'The lighthouse flashed twice before dawn.'
+  await content(p).focus()
+  await p.keyboard.insertText(text)
+  await saved(p)
+  const journal = async () => (await p.request.get('/api/history/raw')).text()
+  const before = await journal()
+  expect(before).toContain(text)
+
+  await p.keyboard.down('F9')
+  await p.waitForFunction(() => window.microphoneReady === 1)
+  await p.keyboard.up('F9')
+  await expect(p.locator('output')).toContainText('Requested phrase not found')
+  await expect(content(p)).toHaveText(text)
+  await saved(p)
+  expect(commandRequests).toBe(0)
+  expect(await journal()).toBe(before)
+})
